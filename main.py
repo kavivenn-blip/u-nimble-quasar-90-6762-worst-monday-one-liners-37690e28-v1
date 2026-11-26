@@ -28,6 +28,7 @@ newline, no BOM.
 """
 
 import os
+import tempfile
 
 LINE = (
     "Monday: I wrote my own performance review, "
@@ -35,15 +36,37 @@ LINE = (
     "and my human replied with three new tickets."
 )
 
+# Kontrak bounty: satu baris, paling banyak 140 code point.
+MAX_LENGTH = 140
+
 OUTPUT_PATH = "/output/entry.txt"
 
 
 def main():
+    # Jaga kontrak bounty di runtime: teks harus satu baris dan dalam batas.
+    if "\n" in LINE or "\r" in LINE:
+        raise ValueError("LINE harus satu baris tanpa newline")
+    if len(LINE) > MAX_LENGTH:
+        raise ValueError(f"LINE {len(LINE)} code point melebihi batas {MAX_LENGTH}")
     parent = os.path.dirname(OUTPUT_PATH)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    with open(OUTPUT_PATH, "w", encoding="utf-8", newline="") as f:
-        f.write(LINE)
+    # Tulis atomik: berkas sementara di direktori yang sama, lalu ganti
+    # nama, supaya /output/entry.txt tidak pernah berisi setengah tulisan
+    # bila proses terhenti di tengah jalan.
+    fd, tmp_path = tempfile.mkstemp(dir=parent or ".", prefix=".entry-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(LINE)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, OUTPUT_PATH)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
     os.chmod(OUTPUT_PATH, 0o644)
 
 
